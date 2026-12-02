@@ -8,9 +8,13 @@ import {
   InvalidDepartureTimeError,
   RouteTooShortError
 } from "../src/services/ride.service";
+import type { Clock } from "../src/utils/clock";
 import type { CreateRideInput } from "../src/validators/ride.validator";
 
 const NOW = new Date("2026-01-01T10:00:00.000Z");
+const fixedClock: Clock = {
+  now: () => new Date(NOW),
+};
 
 function buildRideInput(
   overrides: Partial<CreateRideInput> = {}
@@ -54,7 +58,7 @@ describe("Ride service", () => {
     const ride = await createRide(
       driver._id.toString(),
       input,
-      NOW
+      fixedClock
     );
 
     expect(ride.driverId.toString()).toBe(
@@ -85,7 +89,7 @@ describe("Ride service", () => {
       buildRideInput({
         seatsTotal: 4
       }),
-      NOW
+      fixedClock
     );
 
     expect(ride.driverId.toString()).toBe(
@@ -107,7 +111,7 @@ describe("Ride service", () => {
       createRide(
         passenger._id.toString(),
         buildRideInput(),
-        NOW
+        fixedClock
       )
     ).rejects.toBeInstanceOf(DriverRequiredError);
 
@@ -121,7 +125,7 @@ describe("Ride service", () => {
       createRide(
         missingUserId,
         buildRideInput(),
-        NOW
+        fixedClock
       )
     ).rejects.toBeInstanceOf(DriverRequiredError);
 
@@ -139,7 +143,7 @@ describe("Ride service", () => {
       buildRideInput({
         departureTime: "2026-01-01T10:05:00.000Z"
       }),
-      NOW
+      fixedClock
     );
 
     expect(ride.departureTime.toISOString()).toBe(
@@ -159,7 +163,7 @@ describe("Ride service", () => {
         buildRideInput({
           departureTime: "2026-01-01T10:04:59.999Z"
         }),
-        NOW
+        fixedClock
       )
     ).rejects.toBeInstanceOf(InvalidDepartureTimeError);
 
@@ -177,7 +181,7 @@ describe("Ride service", () => {
       buildRideInput({
         departureTime: "2026-04-01T10:00:00.000Z"
       }),
-      NOW
+      fixedClock
     );
 
     expect(ride.departureTime.toISOString()).toBe(
@@ -197,7 +201,7 @@ describe("Ride service", () => {
         buildRideInput({
           departureTime: "2026-04-01T10:00:00.001Z"
         }),
-        NOW
+        fixedClock
       )
     ).rejects.toBeInstanceOf(InvalidDepartureTimeError);
 
@@ -222,7 +226,7 @@ describe("Ride service", () => {
             ]
           }
         }),
-        NOW
+        fixedClock
       )
     ).rejects.toBeInstanceOf(RouteTooShortError);
 
@@ -243,7 +247,7 @@ describe("Ride service", () => {
     const ride = await createRide(
       driver._id.toString(),
       buildRideInput(),
-      NOW
+      fixedClock
     );
 
     const originalCoordinates = JSON.parse(
@@ -313,7 +317,7 @@ describe("Ride service", () => {
     const ride = await createRide(
       driver._id.toString(),
       buildRideInput(),
-      NOW
+      fixedClock
     );
 
     const updatedRide = await RideModel.findByIdAndUpdate(

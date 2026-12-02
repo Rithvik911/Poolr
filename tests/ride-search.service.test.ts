@@ -8,6 +8,7 @@ import {
   resolveDepartureWindow,
   searchRides,
 } from "../src/services/ride-search.service";
+import type { Clock } from "../src/utils/clock";
 import type { SearchRidesQuery } from "../src/validators/ride-search.validator";
 
 const PICKUP: [number, number] = [77.5946, 12.9716];
@@ -84,12 +85,14 @@ function validSearchInput(
 }
 
 describe("Ride search service", () => {
-  const now = new Date("2026-11-20T09:00:00.000Z");
+  const fixedClock: Clock = {
+    now: () => new Date("2026-11-20T09:00:00.000Z"),
+  };
 
   it("defaults to a 24-hour window beginning now", () => {
     const window = resolveDepartureWindow(
       validSearchInput(),
-      now,
+      fixedClock,
     );
 
     expect(window.departAfter.toISOString()).toBe(
@@ -106,7 +109,7 @@ describe("Ride search service", () => {
       validSearchInput({
         departAfter: "2026-11-22T10:30:00.000Z",
       }),
-      now,
+      fixedClock,
     );
 
     expect(window.departAfter.toISOString()).toBe(
@@ -124,7 +127,7 @@ describe("Ride search service", () => {
         departAfter: "2026-11-20T09:00:00.000Z",
         departBefore: "2026-11-27T09:00:00.000Z",
       }),
-      now,
+      fixedClock,
     );
 
     expect(window.departBefore.toISOString()).toBe(
@@ -139,7 +142,7 @@ describe("Ride search service", () => {
           departAfter: "2026-11-21T09:00:00.000Z",
           departBefore: "2026-11-20T09:00:00.000Z",
         }),
-        now,
+        fixedClock,
       ),
     ).toThrow(InvalidRideSearchWindowError);
   });
@@ -151,7 +154,7 @@ describe("Ride search service", () => {
           departAfter: "2026-11-20T09:00:00.000Z",
           departBefore: "2026-11-27T09:00:00.001Z",
         }),
-        now,
+        fixedClock,
       ),
     ).toThrow(InvalidRideSearchWindowError);
   });
@@ -168,7 +171,7 @@ describe("Ride search service", () => {
         departAfter: SEARCH_START,
         departBefore: SEARCH_END,
       }),
-      now,
+      fixedClock,
     );
 
     expect(result.truncated).toBe(false);
@@ -219,7 +222,7 @@ describe("Ride search service", () => {
         departAfter: SEARCH_START,
         departBefore: SEARCH_END,
       }),
-      now,
+      fixedClock,
     );
     const resultIds = result.results.map(({ ride }) =>
       ride._id.toString(),
@@ -253,7 +256,7 @@ describe("Ride search service", () => {
         departBefore: SEARCH_END,
         maxWalkM: 1_000,
       }),
-      now,
+      fixedClock,
     );
 
     expect(
@@ -316,7 +319,7 @@ describe("Ride search service", () => {
         departBefore: SEARCH_END,
         limit: 4,
       }),
-      now,
+      fixedClock,
     );
 
     expect(
@@ -360,7 +363,7 @@ describe("Ride search service", () => {
         departBefore: SEARCH_END,
         limit: 1,
       }),
-      now,
+      fixedClock,
     );
 
     expect(result.truncated).toBe(true);

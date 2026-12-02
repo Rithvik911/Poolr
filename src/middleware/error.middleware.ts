@@ -3,9 +3,13 @@ import type {
   Request,
   Response,
 } from "express";
+import type { Logger } from "pino";
+import { logger } from "../config/logger";
 import { AppError } from "../errors/app-error";
 
-function isMalformedJsonError(error: unknown): boolean {
+function isMalformedJsonError(
+  error: unknown,
+): boolean {
   return (
     error instanceof SyntaxError &&
     "status" in error &&
@@ -39,8 +43,12 @@ export function errorHandler(
   _next: NextFunction,
 ): void {
   const requestId = res.locals.requestId as string;
+  const requestLogger =
+    (res.locals.logger as Logger | undefined) ??
+    logger.child({ requestId });
 
   let appError: AppError;
+  let unexpectedError: unknown;
 
   if (error instanceof AppError) {
     appError = error;
@@ -51,17 +59,27 @@ export function errorHandler(
       message: "Request body contains invalid JSON",
     });
   } else {
-    console.error({
-      message: "Unhandled request error",
-      requestId,
-      error,
-    });
+    unexpectedError = error;
 
     appError = new AppError({
       statusCode: 500,
       code: "INTERNAL",
       message: "An unexpected error occurred",
     });
+  }
+
+  const logContext = {
+    statusCode: appError.statusCode,
+    errorCode: appError.code,
+    ...(unexpectedError === undefined
+      ? {}
+      : { err: unexpectedError }),
+  };
+
+  if (appError.statusCode >= 500) {
+    requestLogger.error(logContext, "Request failed");
+  } else {
+    requestLogger.warn(logContext, "Request rejected");
   }
 
   res.status(appError.statusCode).json({

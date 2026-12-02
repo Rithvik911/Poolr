@@ -1,8 +1,11 @@
 import express from "express";
+import { PassThrough } from "node:stream";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import app from "../src/app";
+import { createLogger } from "../src/config/logger";
 import { errorHandler } from "../src/middleware/error.middleware";
+import { createHttpLogger } from "../src/middleware/http-logger.middleware";
 import { requestIdMiddleware } from "../src/middleware/request-id.middleware";
 import { expectApiError } from "./api-contract-assertions";
 
@@ -58,9 +61,17 @@ describe("API contract", () => {
 
   it("hides unexpected error details and keeps request correlation", async () => {
     const testApp = express();
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const destination = new PassThrough();
+    const chunks: string[] = [];
+
+    destination.on("data", (chunk: Buffer) => {
+      chunks.push(chunk.toString());
+    });
+
+    const testLogger = createLogger(destination);
 
     testApp.use(requestIdMiddleware);
+    testApp.use(createHttpLogger(testLogger));
     testApp.get("/explode", () => {
       throw new Error("sensitive database details");
     });
@@ -77,14 +88,29 @@ describe("API contract", () => {
     expect(JSON.stringify(response.body)).not.toContain(
       "sensitive database details",
     );
-    expect(log).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Unhandled request error",
-        requestId: response.headers["x-request-id"],
-        error: expect.any(Error),
-      }),
-    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
-    log.mockRestore();
+    const records = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    expect(records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          level: 50,
+          msg: "Request failed",
+          statusCode: 500,
+          errorCode: "INTERNAL",
+          requestId: response.headers["x-request-id"],
+        }),
+        expect.objectContaining({
+          level: 50,
+          msg: "HTTP request completed",
+          requestId: response.headers["x-request-id"],
+        }),
+      ]),
+    );
   });
 });

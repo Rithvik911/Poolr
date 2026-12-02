@@ -1,6 +1,10 @@
 import { generateAccessToken } from "../utils/jwt";
 import bcrypt from "bcrypt";
 import { UserModel } from "../models/user.model";
+import {
+  systemClock,
+  type Clock,
+} from "../utils/clock";
 import type {
   RegisterInput,
   LoginInput,
@@ -17,7 +21,10 @@ export class EmailAlreadyExistsError extends Error {
     this.name = "EmailAlreadyExistsError";
   }
 }
-export async function registerUser(input: RegisterInput) {
+export async function registerUser(
+  input: RegisterInput,
+  clock: Clock = systemClock,
+) {
   // Check whether this email is already registered
   const existingUser = await UserModel.findOne({
     email: input.email,
@@ -48,7 +55,7 @@ export async function registerUser(input: RegisterInput) {
 
   return {
     user: safeUser,
-    accessToken: generateAccessToken(safeUser.id),
+    accessToken: generateAccessToken(safeUser.id, clock),
   };
 }
 
@@ -59,7 +66,10 @@ export class InvalidCredentialsError extends Error {
   }
 }
 
-export async function loginUser(input: LoginInput) {
+export async function loginUser(
+  input: LoginInput,
+  clock: Clock = systemClock,
+) {
   const user = await UserModel.findOne({ email: input.email }).select(
     "+passwordHash",
   );
@@ -74,7 +84,10 @@ export async function loginUser(input: LoginInput) {
   }
 
   // Generate an access token after successful authentication
-  const accessToken = generateAccessToken(user._id.toString());
+  const accessToken = generateAccessToken(
+    user._id.toString(),
+    clock,
+  );
 
   return {
     accessToken,

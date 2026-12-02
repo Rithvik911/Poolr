@@ -8,6 +8,10 @@ import {
 import { Types } from "mongoose";
 import type { RideDocument } from "../models/ride.model";
 import { RideModel } from "../models/ride.model";
+import {
+  systemClock,
+  type Clock,
+} from "../utils/clock";
 import type { SearchRidesQuery } from "../validators/ride-search.validator";
 
 // Search-window defaults from the Poolr specification.
@@ -45,8 +49,9 @@ export interface RideSearchResult {
 // Turn optional timestamps into a concrete window of at most seven days.
 export function resolveDepartureWindow(
   input: SearchRidesQuery,
-  now = new Date(),
+  clock: Clock = systemClock,
 ): DepartureWindow {
+  const now = clock.now();
   // Search from the supplied start, or from the current time by default.
   const departAfter = input.departAfter
     ? new Date(input.departAfter)
@@ -132,10 +137,10 @@ function compareRideIds(
 export async function searchRides(
   requesterId: string,
   input: SearchRidesQuery,
-  now = new Date(),
+  clock: Clock = systemClock,
 ): Promise<RideSearchResult> {
   const { departAfter, departBefore } =
-    resolveDepartureWindow(input, now);
+    resolveDepartureWindow(input, clock);
 
   // GeoJSON and Turf both require [longitude, latitude] order.
   const pickup: [number, number] = [
