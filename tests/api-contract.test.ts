@@ -59,6 +59,34 @@ describe("API contract", () => {
     );
   });
 
+  it("returns a correlated 413 when JSON exceeds the body limit", async () => {
+    const padding = "x".repeat(100 * 1024);
+    const response = await request(app)
+      .post("/v1/auth/register")
+      .set("X-Request-Id", "oversized-json-123")
+      .send({ padding });
+
+    expectApiError(
+      response,
+      413,
+      "PAYLOAD_TOO_LARGE",
+      "Request body exceeds the 100 KB limit",
+    );
+    expect(response.headers["x-request-id"]).toBe("oversized-json-123");
+    expect(response.body.error.details).toEqual({});
+  });
+
+  it("accepts JSON at the byte limit and passes it to the controller", async () => {
+    const overhead = Buffer.byteLength('{"padding":""}');
+    const body = JSON.stringify({ padding: "x".repeat(100 * 1024 - overhead) });
+    const response = await request(app)
+      .post("/v1/auth/register")
+      .set("Content-Type", "application/json")
+      .send(body);
+
+    expectApiError(response, 400, "VALIDATION_ERROR", "Invalid registration data");
+  });
+
   it("hides unexpected error details and keeps request correlation", async () => {
     const testApp = express();
     const destination = new PassThrough();
@@ -73,7 +101,12 @@ describe("API contract", () => {
     testApp.use(requestIdMiddleware);
     testApp.use(createHttpLogger(testLogger));
     testApp.get("/explode", () => {
-      throw new Error("sensitive database details");
+      throw Object.assign(
+        new TypeError("sensitive database details\nfrom a second line", {
+          cause: new Error("sensitive nested cause"),
+        }),
+        { responseBody: "sensitive error property" },
+      );
     });
     testApp.use(errorHandler);
 
@@ -90,6 +123,12 @@ describe("API contract", () => {
     );
     await new Promise<void>((resolve) => setImmediate(resolve));
 
+    const output = chunks.join("");
+    expect(output).not.toContain("sensitive database details");
+    expect(output).not.toContain("from a second line");
+    expect(output).not.toContain("sensitive nested cause");
+    expect(output).not.toContain("sensitive error property");
+
     const records = chunks
       .join("")
       .trim()
@@ -104,6 +143,10 @@ describe("API contract", () => {
           statusCode: 500,
           errorCode: "INTERNAL",
           requestId: response.headers["x-request-id"],
+          err: {
+            type: "TypeError",
+            stack: expect.stringContaining("api-contract.test.ts"),
+          },
         }),
         expect.objectContaining({
           level: 50,

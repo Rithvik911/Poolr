@@ -16,39 +16,30 @@ export function createHttpLogger(
     next: NextFunction,
   ): void => {
     const startedAt = process.hrtime.bigint();
-    const requestPath =
-      req.originalUrl.split("?")[0] || req.path;
     const requestId = res.locals.requestId as string;
     const requestLogger = appLogger.child({ requestId });
+    const request = { method: req.method, path: req.path };
 
     res.locals.logger = requestLogger;
 
-    requestLogger.info(
-      {
-        req: {
-          method: req.method,
-          path: requestPath,
-          headers: req.headers,
-        },
-      },
-      "HTTP request started",
-    );
+    requestLogger.info({ req: request }, "HTTP request started");
 
-    res.once("finish", () => {
+    function elapsedMs(): number {
       const durationMs =
         Number(process.hrtime.bigint() - startedAt) /
         1_000_000;
+      return Math.round(durationMs * 100) / 100;
+    }
+
+    function logCompleted(): void {
+      res.off("close", logAborted);
 
       const context = {
-        req: {
-          method: req.method,
-          path: requestPath,
-        },
+        req: request,
         res: {
           statusCode: res.statusCode,
         },
-        durationMs:
-          Math.round(durationMs * 100) / 100,
+        durationMs: elapsedMs(),
       };
 
       if (res.statusCode >= 500) {
@@ -71,8 +62,18 @@ export function createHttpLogger(
         context,
         "HTTP request completed",
       );
-    });
+    }
 
+    function logAborted(): void {
+      res.off("finish", logCompleted);
+      requestLogger.warn(
+        { req: request, durationMs: elapsedMs() },
+        "HTTP request aborted",
+      );
+    }
+
+    res.once("finish", logCompleted);
+    res.once("close", logAborted);
     next();
   };
 }

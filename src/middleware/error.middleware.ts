@@ -42,6 +42,11 @@ export function errorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
+  const parserErrorType =
+    error instanceof Error && "type" in error ? error.type : undefined;
+  // The connection is gone. The HTTP logger records the interrupted request.
+  if (parserErrorType === "request.aborted") return;
+
   const requestId = res.locals.requestId as string;
   const requestLogger =
     (res.locals.logger as Logger | undefined) ??
@@ -57,6 +62,12 @@ export function errorHandler(
       statusCode: 400,
       code: "VALIDATION_ERROR",
       message: "Request body contains invalid JSON",
+    });
+  } else if (parserErrorType === "entity.too.large") {
+    appError = new AppError({
+      statusCode: 413,
+      code: "PAYLOAD_TOO_LARGE",
+      message: "Request body exceeds the 100 KB limit",
     });
   } else {
     unexpectedError = error;

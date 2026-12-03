@@ -23,6 +23,18 @@ const REDACTED_PATHS = [
   "*.secret",
 ];
 
+function serializeError(error: unknown) {
+  if (!(error instanceof Error)) return { type: "NonError" };
+
+  // Keep the call sites without logging the message, cause, or custom fields.
+  const heading = `${Error.prototype.toString.call(error)}\n`;
+  const rawStack = error.stack;
+  return {
+    type: error.constructor.name,
+    stack: rawStack?.startsWith(heading) ? rawStack.slice(heading.length) : undefined,
+  };
+}
+
 export function createLogger(
   destination?: DestinationStream,
 ): Logger {
@@ -43,7 +55,7 @@ export function createLogger(
       censor: "[REDACTED]",
     },
     serializers: {
-      err: pino.stdSerializers.err,
+      err: serializeError,
     },
   };
 
