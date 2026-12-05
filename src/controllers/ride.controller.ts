@@ -5,6 +5,7 @@ import type {
   Response,
 } from "express";
 import { AppError } from "../errors/app-error";
+import type { AuthLocals } from "../middleware/auth.middleware";
 import {
   createRide,
   DriverRequiredError,
@@ -36,7 +37,7 @@ function createValidationError(
 
 export async function createRideController(
   req: Request,
-  res: Response,
+  res: Response<unknown, AuthLocals>,
   next: NextFunction,
 ): Promise<void> {
   const result = createRideSchema.safeParse(req.body);
@@ -53,7 +54,7 @@ export async function createRideController(
 
   try {
     const ride = await createRide(
-      res.locals.userId,
+      res.locals.user,
       result.data,
     );
 

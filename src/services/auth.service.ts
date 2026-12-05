@@ -1,19 +1,50 @@
-import { generateAccessToken } from "../utils/jwt";
+import { argon2id, hash, verify, type HashOptions } from "argon2";
 import bcrypt from "bcrypt";
+import { logger } from "../config/logger";
 import { UserModel } from "../models/user.model";
 import {
   systemClock,
   type Clock,
 } from "../utils/clock";
+import { generateAccessToken } from "../utils/jwt";
+import { toUserResponse } from "../utils/user-response";
 import type {
   RegisterInput,
   LoginInput,
 } from "../validators/auth.validator";
 
-// Used when an email is not registered so failed logins perform comparable
-// bcrypt work and do not reveal account existence through response timing.
-const DUMMY_PASSWORD_HASH =
+const ARGON2_OPTIONS: HashOptions = {
+  type: argon2id,
+  memoryCost: 19_456,
+  timeCost: 2,
+  parallelism: 1,
+};
+const BCRYPT_MAX_PASSWORD_BYTES = 72;
+
+// Each failed login does one verification with each algorithm during migration.
+const DUMMY_BCRYPT_HASH =
   "$2b$12$oQr.KviMAiTOL/miK3gAPescx82PTs2H2/DLptxKP4Ph2YHyZexfW";
+const DUMMY_ARGON2_HASH =
+  "$argon2id$v=19$m=19456,t=2,p=1$vXFj5R5SekRAUS0TKwp/bQ$sewivfm522HMllhG8v14tzl0niIsvDbuA3xVmQ+vpcg";
+
+async function verifyPassword(password: string, storedHash: string) {
+  const legacy = storedHash.startsWith("$2b$") || storedHash.startsWith("$2a$");
+  if (legacy) {
+    const matches = await bcrypt.compare(password, storedHash);
+    if (!matches) await verify(DUMMY_ARGON2_HASH, password);
+    return { matches, legacy };
+  }
+
+  const argon2Hash = storedHash.startsWith("$argon2id$");
+  const matches = await verify(
+    argon2Hash ? storedHash : DUMMY_ARGON2_HASH,
+    password,
+  );
+  if (argon2Hash && matches) return { matches: true, legacy };
+
+  await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+  return { matches: false, legacy };
+}
 
 export class EmailAlreadyExistsError extends Error {
   constructor() {
@@ -35,7 +66,7 @@ export async function registerUser(
   }
 
   // Hash the password before storing it
-  const passwordHash = await bcrypt.hash(input.password, 12);
+  const passwordHash = await hash(input.password, ARGON2_OPTIONS);
 
   // Save the new user in MongoDB
   const user = await UserModel.create({
@@ -45,13 +76,7 @@ export async function registerUser(
     isDriver: input.isDriver,
   });
 
-  // Return only safe user information and authenticate the new account.
-  const safeUser = {
-    id: user._id.toString(),
-    name: user.name,
-    email: user.email,
-    isDriver: user.isDriver,
-  };
+  const safeUser = toUserResponse(user);
 
   return {
     user: safeUser,
@@ -74,28 +99,38 @@ export async function loginUser(
     "+passwordHash",
   );
 
-  const passwordMatches = await bcrypt.compare(
+  const storedHash = user?.passwordHash ?? "";
+  const { matches, legacy } = await verifyPassword(
     input.password,
-    user?.passwordHash ?? DUMMY_PASSWORD_HASH,
+    storedHash,
   );
 
-  if (!user || !passwordMatches) {
+  if (!user || !matches) {
     throw new InvalidCredentialsError();
   }
 
-  // Generate an access token after successful authentication
-  const accessToken = generateAccessToken(
-    user._id.toString(),
-    clock,
-  );
+  // bcrypt ignores bytes after its limit. An input with extra bytes may
+  // authenticate, but must not replace the user's actual password.
+  if (
+    legacy &&
+    Buffer.byteLength(input.password, "utf8") <= BCRYPT_MAX_PASSWORD_BYTES
+  ) {
+    try {
+      const passwordHash = await hash(input.password, ARGON2_OPTIONS);
+      await UserModel.updateOne(
+        { _id: user._id, passwordHash: storedHash },
+        { $set: { passwordHash } },
+      );
+    } catch {
+      logger.warn(
+        { userId: user._id.toString() },
+        "Legacy password hash upgrade failed",
+      );
+    }
+  }
 
   return {
-    accessToken,
-    user: {
-      id: user._id.toString(),
-      name: user.name,
-      email: user.email,
-      isDriver: user.isDriver,
-    },
+    accessToken: generateAccessToken(user._id.toString(), clock),
+    user: toUserResponse(user),
   };
 }

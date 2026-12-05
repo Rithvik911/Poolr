@@ -5,13 +5,14 @@ import type {
 } from "express";
 import { MongoServerError } from "mongodb";
 import { AppError } from "../errors/app-error";
-import { UserModel } from "../models/user.model";
+import type { AuthLocals } from "../middleware/auth.middleware";
 import {
   EmailAlreadyExistsError,
   InvalidCredentialsError,
   loginUser,
   registerUser,
 } from "../services/auth.service";
+import { toUserResponse } from "../utils/user-response";
 import {
   loginSchema,
   registerSchema,
@@ -103,34 +104,9 @@ export async function loginController(
   }
 }
 
-export async function getMeController(
+export function getMeController(
   _req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
-  try {
-    const user = await UserModel.findById(res.locals.userId);
-
-    if (!user) {
-      next(
-        new AppError({
-          statusCode: 404,
-          code: "NOT_FOUND",
-          message: "User not found",
-        }),
-      );
-      return;
-    }
-
-    res.status(200).json({
-      user: {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        isDriver: user.isDriver,
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
+  res: Response<unknown, AuthLocals>,
+): void {
+  res.status(200).json({ user: toUserResponse(res.locals.user) });
 }

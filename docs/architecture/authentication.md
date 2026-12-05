@@ -12,14 +12,14 @@ flowchart LR
         JSON[express.json]
         Router[Auth router]
         LoginLimit[Login rate limiter\n10 requests / 15 minutes / IP\nin-memory store]
-        AuthGuard[requireAuth middleware]
+        AuthGuard[Account and role guards]
         Controller[Auth controllers]
         Validator[Zod schemas]
         Service[Auth service]
         JWT[JWT utility\nHS256, 60-minute access token]
     end
 
-    Bcrypt[bcrypt]
+    Passwords[Argon2id and legacy bcrypt]
     Mongo[(MongoDB users collection)]
     Env[Validated environment\nMONGO_URI and JWT_SECRET]
 
@@ -29,8 +29,8 @@ flowchart LR
     Router -->|GET /v1/me| AuthGuard --> Controller
     Controller --> Validator
     Controller --> Service
-    Controller -->|profile lookup| Mongo
-    Service --> Bcrypt
+    AuthGuard -->|account lookup| Mongo
+    Service --> Passwords
     Service --> Mongo
     Service --> JWT
     AuthGuard --> JWT
@@ -44,7 +44,9 @@ The Express application assigns a request ID, installs JSON parsing, and then mo
 |---|---|---|
 | `POST /v1/auth/register` | `registerController` | Validate input, hash the password, create a user, and return an access token. |
 | `POST /v1/auth/login` | `loginRateLimiter` → `loginController` | Enforce the per-IP request allowance before validation or credential work. |
-| `GET /v1/me` | `requireAuth` → `getMeController` | Verify a bearer access token before loading the current user. |
+| `GET /v1/me` | `requireUser` → `getMeController` | Verify the token and load the current account. |
+| `GET /v1/me/rides`, `GET /v1/rides/search`, `GET /v1/rides/:id` | `requireUser` → ride controller | Require an existing account. My Rides remains scoped to that account. |
+| `POST /v1/rides` | `requireDriver` → `createRideController` | Require the current account to have driver capability. |
 
 At process startup, `validateEnv()` requires a non-empty `MONGO_URI` and a `JWT_SECRET` of at least 32 characters before the database connection is opened or the HTTP server starts listening. JWT signing and verification also reject a missing or short secret at the point of use.
 
@@ -58,7 +60,7 @@ sequenceDiagram
     participant Controller as registerController
     participant Schema as registerSchema
     participant Service as registerUser
-    participant Bcrypt as bcrypt
+    participant Argon as Argon2id
     participant Mongo as MongoDB / UserModel
 
     Client->>Router: POST /v1/auth/register
@@ -76,9 +78,9 @@ sequenceDiagram
             Service-->>Controller: EmailAlreadyExistsError
             Controller-->>Client: 409 Email already registered
         else Email is available
-            Service->>Bcrypt: hash(password, 12)
-            Bcrypt-->>Service: passwordHash
-            Service->>Mongo: create(name, email, passwordHash)
+            Service->>Argon: hash password with a random salt
+            Argon-->>Service: encoded password hash
+            Service->>Mongo: create account with USER role by default
             Mongo-->>Service: user document
             Service-->>Controller: token and safe user fields
             Controller-->>Client: 201 { user, accessToken }
@@ -86,76 +88,25 @@ sequenceDiagram
     end
 ```
 
-Registration trims and constrains the name, normalizes the email to trimmed lowercase, requires a password of at least eight characters, and rejects passwords longer than 72 UTF-8 bytes. The service uses bcrypt with cost factor 12. The Mongoose model excludes `passwordHash` from normal queries, and the response contains `{ user, accessToken }`; the user object exposes only the ID, name, email, and driver capability. A MongoDB duplicate-key error on the email index is translated to `409 EMAIL_TAKEN`, covering a race between the preliminary lookup and insertion.
+Registration trims the name and normalizes the email to lowercase. It retains the existing password contract of at least eight characters and at most 72 UTF-8 bytes. Argon2id stores a salted hash with 19 MiB of memory, two iterations, and one lane. [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 
-## Login sequence
+Public registration grants the `USER` role. Users can opt into driver capability through `isDriver`. The response contains `{ user, accessToken }`, with the user's ID, name, email, and driver capability. A duplicate email returns `409 EMAIL_TAKEN`, including when concurrent requests race the unique index.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Client
-    participant Limiter as loginRateLimiter
-    participant Store as In-memory counter store
-    participant Controller as loginController
-    participant Schema as loginSchema
-    participant Service as loginUser
-    participant Mongo as MongoDB / UserModel
-    participant Bcrypt as bcrypt
-    participant JWT as generateAccessToken
+## Login and password upgrade
 
-    Client->>Limiter: POST /v1/auth/login
-    Limiter->>Store: increment counter for client IP
-    alt More than 10 requests in 15 minutes
-        Store-->>Limiter: limit exceeded
-        Limiter-->>Client: 429 Too many login attempts
-    else Request is within the allowance
-        Limiter->>Controller: next()
-        Controller->>Schema: safeParse(body)
-        alt Invalid input
-            Schema-->>Controller: validation errors
-            Controller-->>Client: 400 Invalid login data
-        else Valid input
-            Schema-->>Controller: normalized input
-            Controller->>Service: loginUser(input)
-            Service->>Mongo: findOne({ email }).select(+passwordHash)
-            alt User is missing
-                Mongo-->>Service: no user
-                Service->>Bcrypt: compare(password, dummy hash)
-                Bcrypt-->>Service: false
-                Service-->>Controller: InvalidCredentialsError
-                Controller-->>Client: 401 Invalid email or password
-            else User exists
-                Mongo-->>Service: user with passwordHash
-                Service->>Bcrypt: compare(password, passwordHash)
-                alt Password does not match
-                    Bcrypt-->>Service: false
-                    Service-->>Controller: InvalidCredentialsError
-                    Controller-->>Client: 401 Invalid email or password
-                else Password matches
-                    Bcrypt-->>Service: true
-                    Service->>JWT: sign({ userId }, JWT_SECRET, HS256, 60m)
-                    JWT-->>Service: access token
-                    Service-->>Controller: token and safe user fields
-                    Controller-->>Client: 200 { user, accessToken }
-                end
-            end
-        end
-    end
-```
+The login service fetches the stored hash explicitly and verifies it with Argon2id or legacy bcrypt. Unknown emails and wrong passwords return the same `401 INVALID_CREDENTIALS` response. During migration, each rejected credential check does one Argon2id verification and one bcrypt comparison, using dummy hashes where needed to keep the work comparable.
 
-The limiter is created by `createLoginRateLimiter(limit = 10)` from `express-rate-limit`. Its fixed window is 15 minutes, it uses the library's default in-memory store and default IP-based keying, emits the combined draft-8 `RateLimit` header, disables legacy `X-RateLimit-*` headers, and forwards `429 RATE_LIMITED` to the central error handler. The tenth request is allowed; the eleventh request from the same resolved IP during the window receives HTTP 429.
+A successful bcrypt login verifies the password before attempting the upgrade. The update matches both the account ID and the previous hash, so a concurrent upgrade cannot overwrite a newer hash. The login still succeeds if the upgrade write fails, and the next successful login can retry. Inputs longer than bcrypt's 72-byte limit can still pass legacy verification, but only inputs within that limit may replace the hash.
 
-Because the limiter precedes `loginController`, every request reaching the login route counts, including malformed requests that later receive HTTP 400. A blocked request never reaches Zod validation, MongoDB, bcrypt, or JWT signing.
+For a multi-instance rollout, route auth traffic to a version that can read both hash formats before enabling it on upgraded accounts. A rollback to a bcrypt-only build cannot authenticate accounts with Argon2id hashes.
 
-When the email is not registered, the service compares the supplied password against a fixed dummy bcrypt hash before returning the generic credential error. Existing users use their stored hash. Both failure paths therefore perform one cost-12 bcrypt comparison, removing the large timing difference that would otherwise disclose whether an email exists.
-
-## Protected profile sequence
+## Account and role guards
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Client
-    participant Guard as requireAuth
+    participant Guard as requireUser
     participant JWT as jsonwebtoken.verify
     participant Controller as getMeController
     participant Mongo as MongoDB / UserModel
@@ -165,25 +116,27 @@ sequenceDiagram
         Guard-->>Client: 401
     else Header format is valid
         Guard->>JWT: verify(token, JWT_SECRET, HS256)
-        alt Token is invalid, expired, or has no string userId
+        alt Token is invalid, expired, or has invalid identity claims
             JWT-->>Guard: verification failure or invalid payload
             Guard-->>Client: 401
         else Token is valid
             JWT-->>Guard: payload with userId
-            Guard->>Controller: set res.locals.userId and next()
-            Controller->>Mongo: findById(userId)
+            Guard->>Mongo: findById(userId)
             alt User no longer exists
-                Mongo-->>Controller: no user
-                Controller-->>Client: 404 User not found
+                Mongo-->>Guard: no user
+                Guard-->>Client: 404 User not found
             else User exists
-                Mongo-->>Controller: user
-                Controller-->>Client: 200 with id, name, and email
+                Mongo-->>Guard: user
+                Guard->>Controller: attach the current account
+                Controller-->>Client: 200 with public user fields
             end
         end
     end
 ```
 
-Access tokens are signed with HS256 and expire after 60 minutes. `requireAuth` accepts exactly one `Bearer <token>` credential, pins verification to HS256, validates that the decoded payload contains a string `userId`, and passes that ID through `res.locals`. There is currently no refresh-token, revocation, or logout mechanism.
+Access tokens use HS256, identify the user's MongoDB ObjectId, and expire after 60 minutes. `requireUser` verifies the token and loads the current account before entering a protected route. A missing or invalid token returns `401 UNAUTHENTICATED`. A valid token for a deleted account returns `404 NOT_FOUND`.
+
+`requireDriver` adds a check for `isDriver`. `requireAdmin` adds a check for the stored `ADMIN` role. An authenticated account lacking the required permission receives `403 FORBIDDEN`. The guard uses the current database record, so a role change takes effect on the next request with the same token. An admin account needs driver capability to offer rides. Accounts created before the role field use the `USER` default. Admin provisioning and admin-only product endpoints remain part of the matcher milestone.
 
 ## Rate-limiter construction and placement
 
@@ -202,7 +155,7 @@ The limiter is intentionally narrow in scope: it protects only `POST /v1/auth/lo
 
 ## Verification
 
-The Sprint 2 verification baseline is 139 passing tests across 13 files. Production and test TypeScript checks pass, and overall coverage is 89.82% statements/lines, 85.29% branches, and 95% functions.
+Auth integration tests cover Argon2id registration, existing-account bcrypt verification, repeat login after upgrade, concurrent login, a failed upgrade write, and bcrypt's UTF-8 byte boundary. Guard tests cover live role changes, deleted accounts, token claims, and driver authorization.
 
 The rate-limiter tests verify:
 

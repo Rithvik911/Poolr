@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 import { z } from "zod";
 import { RideModel } from "../models/ride.model";
 import type { RideDocument } from "../models/ride.model";
-import { UserModel } from "../models/user.model";
+import { UserModel, type User } from "../models/user.model";
 import {
   systemClock,
   type Clock,
@@ -175,12 +175,14 @@ export async function listOwnRides(
 }
 
 export async function createRide(
-  driverId: string,
+  account: string | (Pick<User, "isDriver"> & { _id: Types.ObjectId }),
   input: CreateRideInput,
   clock: Clock = systemClock,
 ) {
   const now = clock.now();
-  const driver = await UserModel.findById(driverId).select("isDriver");
+  const driver = typeof account === "string"
+    ? await UserModel.findById(account).select("isDriver")
+    : account;
 
   if (!driver?.isDriver) {
     throw new DriverRequiredError();
@@ -204,7 +206,7 @@ export async function createRide(
   }
 
   return RideModel.create({
-    driverId,
+    driverId: driver._id,
     route: input.route,
     routeLengthM: Math.round(preciseRouteLengthM),
     departureTime,
