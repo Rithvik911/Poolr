@@ -23,7 +23,7 @@ The query is strict. Unknown fields, including drop-off fields, are rejected rat
 ```mermaid
 flowchart LR
     Client[Authenticated client]
-    Guard[requireAuth]
+    Guard[requireUser]
     Validator[Strict Zod query]
     Candidate[MongoDB candidate filter]
     Exact[Exact Turf distance]
@@ -51,6 +51,8 @@ MongoDB first restricts work to Rides that:
 - have a route intersecting the pickup candidate area.
 
 The candidate area is a 64-step Turf circle with its radius inflated by 1%. A polygon only approximates a true circle, so inflation makes the candidate query a conservative filter: it may admit false positives near the boundary, but the exact stage removes them. The migration-provided `route_2dsphere` index supports the intersection query.
+
+If the circle crosses the antimeridian, its vertices are wrapped into the valid longitude range before the spherical query. A pickup can match nearby routes on either side.
 
 Candidates are initially ordered by departure time and `_id`. The service fetches 501, retains at most 500 for exact evaluation, and returns `truncated: true` when candidate 501 exists. When truncated, ranking applies only to that bounded subset and may not contain the globally closest Rides.
 

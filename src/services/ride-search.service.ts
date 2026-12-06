@@ -5,6 +5,7 @@ import {
   nearestPointOnLine,
   point,
 } from "@turf/turf";
+import type { Polygon } from "geojson";
 import { Types } from "mongoose";
 import type { RideDocument } from "../models/ride.model";
 import { RideModel } from "../models/ride.model";
@@ -134,6 +135,12 @@ function compareRideIds(
   return 0;
 }
 
+function wrapLongitude(longitude: number): number {
+  if (longitude > 180) return longitude - 360;
+  if (longitude < -180) return longitude + 360;
+  return longitude;
+}
+
 export async function searchRides(
   requesterId: string,
   input: SearchRidesQuery,
@@ -149,14 +156,21 @@ export async function searchRides(
   ];
 
   // MongoDB gets an inflated candidate area; Turf verifies the exact distance.
-  const pickupCandidateArea = circle(
+  const pickupCandidateGeometry: Polygon = circle(
     point(pickup),
     input.maxWalkM * CANDIDATE_RADIUS_INFLATION,
     {
       steps: 64,
       units: "meters",
     },
-  );
+  ).geometry;
+
+  // Turf can place vertices beyond ±180° when the circle crosses the
+  // antimeridian. Wrap them so MongoDB can evaluate the spherical polygon.
+  pickupCandidateGeometry.coordinates =
+    pickupCandidateGeometry.coordinates.map((ring) =>
+      ring.map(([longitude, latitude]) => [wrapLongitude(longitude), latitude]),
+    );
 
   // Apply cheap database filters before doing geometric work in the application.
   const candidates = await RideModel.find({
@@ -182,7 +196,7 @@ export async function searchRides(
     // The stored route must pass through the inflated pickup area.
     route: {
       $geoIntersects: {
-        $geometry: pickupCandidateArea.geometry,
+        $geometry: pickupCandidateGeometry,
       },
     },
   })
