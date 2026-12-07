@@ -55,3 +55,34 @@ jobs:
       - name: Stop test infrastructure
         if: always()
         run: docker compose down --volumes
+
+  web:
+    name: Verify web client
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Type-check web client
+        run: npm run typecheck
+
+      - name: Run web tests
+        run: npm test
+
+      - name: Build web client
+        run: npm run build

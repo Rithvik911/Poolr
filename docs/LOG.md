@@ -717,3 +717,13 @@ The service fetches `limit + 1` records to determine whether another page exists
 - Clients parse failures from `error.code`, `error.message`, `error.details`, and `error.requestId`.
 - Registration/login and pickup-search consumers must adopt the direct success objects documented in `docs/architecture/api-contracts.md`.
 - Pino structured request logging and an injectable `Clock` remain separate v0.1 tasks; this Sprint provides correlation in headers, error bodies, and unexpected-error logs without claiming those remaining items.
+
+## 2026-12-11 — Operational reliability review
+
+**Status:** Locally verified on `feat/v0.1-operational-reliability`, with `a796857` as the base commit.
+
+- HTTP request logs now record method, path, request ID, status, and timing as applicable. An interrupted upload produces one warning, and unexpected-error logs retain the error type and call sites.
+- JSON bodies above 100 KiB return a correlated `413 PAYLOAD_TOO_LARGE`. A body at the limit reaches the controller.
+- The S1 integration regression observes the inserts inside the session, aborts with the intended error, and verifies that only the write outside the session remains.
+- Backend application and test type checks passed. All 164 backend tests passed on a temporary MongoDB 8.3 replica set, with 91.99% statements, 87.93% branches, 96.10% functions, and 92.09% lines. Web type check, 15 web tests, and the production build passed.
+- Fresh-clone verification using the MongoDB 7 Compose setup and hosted CI on the release changes remain open.
