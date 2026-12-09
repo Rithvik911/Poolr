@@ -84,7 +84,12 @@ describe("API contract", () => {
       .set("Content-Type", "application/json")
       .send(body);
 
-    expectApiError(response, 400, "VALIDATION_ERROR", "Invalid registration data");
+    expectApiError(
+      response,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid registration data",
+    );
   });
 
   it("hides unexpected error details and keeps request correlation", async () => {
@@ -112,12 +117,7 @@ describe("API contract", () => {
 
     const response = await request(testApp).get("/explode");
 
-    expectApiError(
-      response,
-      500,
-      "INTERNAL",
-      "An unexpected error occurred",
-    );
+    expectApiError(response, 500, "INTERNAL", "An unexpected error occurred");
     expect(JSON.stringify(response.body)).not.toContain(
       "sensitive database details",
     );

@@ -1,9 +1,5 @@
-
 import jwt from "jsonwebtoken";
-import {
-  systemClock,
-  type Clock,
-} from "./clock";
+import { systemClock, type Clock } from "./clock";
 
 export function generateAccessToken(
   userId: string,
@@ -23,7 +19,7 @@ export function generateAccessToken(
     secret,
     {
       algorithm: "HS256",
-      expiresIn: "60m"
-    }
+      expiresIn: "60m",
+    },
   );
 }

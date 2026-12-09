@@ -30,12 +30,7 @@ export class AppError extends Error {
   readonly code: ErrorCode;
   readonly details?: unknown;
 
-  constructor({
-    statusCode,
-    code,
-    message,
-    details,
-  }: AppErrorOptions) {
+  constructor({ statusCode, code, message, details }: AppErrorOptions) {
     super(message);
 
     this.name = "AppError";

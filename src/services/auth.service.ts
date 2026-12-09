@@ -2,16 +2,10 @@ import { argon2id, hash, verify, type HashOptions } from "argon2";
 import bcrypt from "bcrypt";
 import { logger } from "../config/logger";
 import { UserModel } from "../models/user.model";
-import {
-  systemClock,
-  type Clock,
-} from "../utils/clock";
+import { systemClock, type Clock } from "../utils/clock";
 import { generateAccessToken } from "../utils/jwt";
 import { toUserResponse } from "../utils/user-response";
-import type {
-  RegisterInput,
-  LoginInput,
-} from "../validators/auth.validator";
+import type { RegisterInput, LoginInput } from "../validators/auth.validator";
 
 const ARGON2_OPTIONS: HashOptions = {
   type: argon2id,
@@ -91,19 +85,13 @@ export class InvalidCredentialsError extends Error {
   }
 }
 
-export async function loginUser(
-  input: LoginInput,
-  clock: Clock = systemClock,
-) {
+export async function loginUser(input: LoginInput, clock: Clock = systemClock) {
   const user = await UserModel.findOne({ email: input.email }).select(
     "+passwordHash",
   );
 
   const storedHash = user?.passwordHash ?? "";
-  const { matches, legacy } = await verifyPassword(
-    input.password,
-    storedHash,
-  );
+  const { matches, legacy } = await verifyPassword(input.password, storedHash);
 
   if (!user || !matches) {
     throw new InvalidCredentialsError();

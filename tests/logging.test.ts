@@ -84,9 +84,7 @@ describe("structured logging", () => {
     await settleLogs();
 
     expect(response.status).toBe(204);
-    expect(response.headers["x-request-id"]).toBe(
-      "logging-test-123",
-    );
+    expect(response.headers["x-request-id"]).toBe("logging-test-123");
 
     const records = capture
       .read()
@@ -125,7 +123,9 @@ describe("structured logging", () => {
     testApp.use(requestIdMiddleware);
     testApp.use(createHttpLogger(createLogger(capture.destination)));
     testApp.use(express.json());
-    testApp.post("/upload", (_req, res) => { res.status(204).end(); });
+    testApp.post("/upload", (_req, res) => {
+      res.status(204).end();
+    });
     testApp.use(errorHandler);
 
     const server = testApp.listen(0, "127.0.0.1");
@@ -165,7 +165,10 @@ describe("structured logging", () => {
 
     const output = capture.read();
     expect(output).not.toContain("private-unfinished-body");
-    const records = output.trim().split("\n").map((line) => JSON.parse(line));
+    const records = output
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
     expect(records).toEqual([
       expect.objectContaining({
         requestId: "aborted-upload-123",
@@ -204,11 +207,14 @@ describe("structured logging", () => {
       .read()
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as {
-        level: number;
-        msg: string;
-        res?: { statusCode?: number };
-      })
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            level: number;
+            msg: string;
+            res?: { statusCode?: number };
+          },
+      )
       .filter(({ msg }) => msg === "HTTP request completed");
 
     expect(completedRecords).toEqual(

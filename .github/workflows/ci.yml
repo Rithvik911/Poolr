@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -35,6 +37,14 @@ jobs:
 
       - name: Install locked dependencies
         run: npm ci
+
+      - name: Lint backend and web sources
+        run: npm run lint
+
+      - name: Check formatting of changed files
+        env:
+          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+        run: npm run format:check -- "$FORMAT_BASE"
 
       - name: Type-check application
         run: npx tsc --noEmit

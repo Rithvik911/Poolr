@@ -4,10 +4,7 @@ import { z } from "zod";
 import { RideModel } from "../models/ride.model";
 import type { RideDocument } from "../models/ride.model";
 import { UserModel, type User } from "../models/user.model";
-import {
-  systemClock,
-  type Clock,
-} from "../utils/clock";
+import { systemClock, type Clock } from "../utils/clock";
 import type { CreateRideInput } from "../validators/ride.validator";
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -180,9 +177,10 @@ export async function createRide(
   clock: Clock = systemClock,
 ) {
   const now = clock.now();
-  const driver = typeof account === "string"
-    ? await UserModel.findById(account).select("isDriver")
-    : account;
+  const driver =
+    typeof account === "string"
+      ? await UserModel.findById(account).select("isDriver")
+      : account;
 
   if (!driver?.isDriver) {
     throw new DriverRequiredError();

@@ -31,18 +31,16 @@ function serializeError(error: unknown) {
   const rawStack = error.stack;
   return {
     type: error.constructor.name,
-    stack: rawStack?.startsWith(heading) ? rawStack.slice(heading.length) : undefined,
+    stack: rawStack?.startsWith(heading)
+      ? rawStack.slice(heading.length)
+      : undefined,
   };
 }
 
-export function createLogger(
-  destination?: DestinationStream,
-): Logger {
+export function createLogger(destination?: DestinationStream): Logger {
   const level =
     process.env.LOG_LEVEL ??
-    (process.env.NODE_ENV === "test" && !destination
-      ? "silent"
-      : "info");
+    (process.env.NODE_ENV === "test" && !destination ? "silent" : "info");
 
   const options: LoggerOptions = {
     level,
@@ -59,9 +57,7 @@ export function createLogger(
     },
   };
 
-  return destination
-    ? pino(options, destination)
-    : pino(options);
+  return destination ? pino(options, destination) : pino(options);
 }
 
 export const logger = createLogger();

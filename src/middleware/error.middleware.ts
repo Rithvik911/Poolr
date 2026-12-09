@@ -1,15 +1,9 @@
-import type {
-  NextFunction,
-  Request,
-  Response,
-} from "express";
+import type { NextFunction, Request, Response } from "express";
 import type { Logger } from "pino";
 import { logger } from "../config/logger";
 import { AppError } from "../errors/app-error";
 
-function isMalformedJsonError(
-  error: unknown,
-): boolean {
+function isMalformedJsonError(error: unknown): boolean {
   return (
     error instanceof SyntaxError &&
     "status" in error &&
@@ -49,8 +43,7 @@ export function errorHandler(
 
   const requestId = res.locals.requestId as string;
   const requestLogger =
-    (res.locals.logger as Logger | undefined) ??
-    logger.child({ requestId });
+    (res.locals.logger as Logger | undefined) ?? logger.child({ requestId });
 
   let appError: AppError;
   let unexpectedError: unknown;
@@ -82,9 +75,7 @@ export function errorHandler(
   const logContext = {
     statusCode: appError.statusCode,
     errorCode: appError.code,
-    ...(unexpectedError === undefined
-      ? {}
-      : { err: unexpectedError }),
+    ...(unexpectedError === undefined ? {} : { err: unexpectedError }),
   };
 
   if (appError.statusCode >= 500) {

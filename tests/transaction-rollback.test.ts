@@ -14,12 +14,15 @@ it("rolls back writes in the transaction and keeps the write without a session",
   try {
     await expect(
       session.withTransaction(async () => {
-        await Item.create(
-          [{ label: "inside-1" }, { label: "inside-2" }],
-          { session, ordered: true },
-        );
+        await Item.create([{ label: "inside-1" }, { label: "inside-2" }], {
+          session,
+          ordered: true,
+        });
         const inside = await Item.find().sort({ label: 1 }).session(session);
-        expect(inside.map((item) => item.label)).toEqual(["inside-1", "inside-2"]);
+        expect(inside.map((item) => item.label)).toEqual([
+          "inside-1",
+          "inside-2",
+        ]);
 
         await Item.create({ label: "outside" });
         throw intentionalAbort;

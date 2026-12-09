@@ -22,13 +22,9 @@ function createProtectedApp(clock: Clock): Express {
   const testApp = express();
 
   testApp.use(requestIdMiddleware);
-  testApp.get(
-    "/protected",
-    createRequireAuth(clock),
-    (_req, res) => {
-      res.status(200).json({ userId: res.locals.userId });
-    },
-  );
+  testApp.get("/protected", createRequireAuth(clock), (_req, res) => {
+    res.status(200).json({ userId: res.locals.userId });
+  });
   testApp.use(errorHandler);
 
   return testApp;
@@ -36,10 +32,7 @@ function createProtectedApp(clock: Clock): Express {
 
 describe("Authentication Clock", () => {
   it("issues a token at the injected time with a one-hour lifetime", () => {
-    const token = generateAccessToken(
-      USER_ID,
-      fixedClock(ISSUED_AT),
-    );
+    const token = generateAccessToken(USER_ID, fixedClock(ISSUED_AT));
     const payload = jwt.decode(token);
 
     expect(payload).toMatchObject({
@@ -50,13 +43,8 @@ describe("Authentication Clock", () => {
   });
 
   it("accepts a token one second before its expiration", async () => {
-    const token = generateAccessToken(
-      USER_ID,
-      fixedClock(ISSUED_AT),
-    );
-    const verificationTime = new Date(
-      ISSUED_AT.getTime() + 3_599_000,
-    );
+    const token = generateAccessToken(USER_ID, fixedClock(ISSUED_AT));
+    const verificationTime = new Date(ISSUED_AT.getTime() + 3_599_000);
 
     const response = await request(
       createProtectedApp(fixedClock(verificationTime)),
@@ -69,13 +57,8 @@ describe("Authentication Clock", () => {
   });
 
   it("rejects a token exactly at its expiration", async () => {
-    const token = generateAccessToken(
-      USER_ID,
-      fixedClock(ISSUED_AT),
-    );
-    const verificationTime = new Date(
-      ISSUED_AT.getTime() + 3_600_000,
-    );
+    const token = generateAccessToken(USER_ID, fixedClock(ISSUED_AT));
+    const verificationTime = new Date(ISSUED_AT.getTime() + 3_600_000);
 
     const response = await request(
       createProtectedApp(fixedClock(verificationTime)),

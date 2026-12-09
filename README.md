@@ -34,7 +34,7 @@ The project is under active development. Claims in this README describe only beh
 
 ## Requirements
 
-- Node.js 24
+- Node.js 24.11 or newer in the 24.x line
 - npm
 - Docker Desktop with Docker Compose
 
@@ -83,6 +83,15 @@ npm run dev
 Open `http://localhost:5174`. The web development server forwards API requests to `http://localhost:3000`.
 
 ## Verification
+
+Run lint and check formatting from the repository root.
+
+```powershell
+npm run lint
+npm run format:check
+```
+
+The formatter checks changed TypeScript, JavaScript, JSON, and YAML files. CI compares pull requests against their base commit. To preview the same check locally, run `npm run format:check -- origin/main`. To format a file, run `npm run format -- "path/to/file.ts"`.
 
 Run the API checks from the repository root with the MongoDB replica set running. The suite drops the separate `poolr_test` database after each test file.
 

@@ -1,8 +1,4 @@
-import type {
-  NextFunction,
-  Request,
-  Response,
-} from "express";
+import type { NextFunction, Request, Response } from "express";
 import { MongoServerError } from "mongodb";
 import { AppError } from "../errors/app-error";
 import type { AuthLocals } from "../middleware/auth.middleware";
@@ -13,10 +9,7 @@ import {
   registerUser,
 } from "../services/auth.service";
 import { toUserResponse } from "../utils/user-response";
-import {
-  loginSchema,
-  registerSchema,
-} from "../validators/auth.validator";
+import { loginSchema, registerSchema } from "../validators/auth.validator";
 
 export async function registerController(
   req: Request,
@@ -46,10 +39,7 @@ export async function registerController(
       error instanceof EmailAlreadyExistsError ||
       (error instanceof MongoServerError &&
         error.code === 11000 &&
-        Object.prototype.hasOwnProperty.call(
-          error.keyPattern ?? {},
-          "email",
-        ))
+        Object.prototype.hasOwnProperty.call(error.keyPattern ?? {}, "email"))
     ) {
       next(
         new AppError({

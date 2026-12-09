@@ -22,7 +22,9 @@ async function seedLegacyAccount(legacyPassword = password) {
 }
 
 function login(candidate: string) {
-  return request(app).post("/v1/auth/login").send({ email, password: candidate });
+  return request(app)
+    .post("/v1/auth/login")
+    .send({ email, password: candidate });
 }
 
 it("upgrades an existing account on login and accepts the same password again", async () => {
@@ -41,7 +43,9 @@ it("upgrades an existing account on login and accepts the same password again", 
   expect(await verify(saved.passwordHash, password)).toBe(true);
   await login(password).expect(200);
 
-  const afterRepeat = await UserModel.findById(id).select("+passwordHash").orFail();
+  const afterRepeat = await UserModel.findById(id)
+    .select("+passwordHash")
+    .orFail();
   expect(afterRepeat.passwordHash).toBe(saved.passwordHash);
 });
 
@@ -79,14 +83,17 @@ it("does not replace a password with extra bytes ignored by bcrypt", async () =>
   expect(saved.passwordHash).toBe(passwordHash);
 
   await login(original).expect(200);
-  const upgraded = await UserModel.findById(id).select("+passwordHash").orFail();
+  const upgraded = await UserModel.findById(id)
+    .select("+passwordHash")
+    .orFail();
   expect(await verify(upgraded.passwordHash, original)).toBe(true);
   await login(original + "suffix").expect(401);
 });
 
 it("keeps login working when writing the upgraded hash fails", async () => {
   const { id, passwordHash } = await seedLegacyAccount();
-  const update = vi.spyOn(UserModel, "updateOne")
+  const update = vi
+    .spyOn(UserModel, "updateOne")
     .mockRejectedValueOnce(new Error("Temporary write failure"));
 
   try {
@@ -98,6 +105,8 @@ it("keeps login working when writing the upgraded hash fails", async () => {
   }
 
   await login(password).expect(200);
-  const upgraded = await UserModel.findById(id).select("+passwordHash").orFail();
+  const upgraded = await UserModel.findById(id)
+    .select("+passwordHash")
+    .orFail();
   expect(upgraded.passwordHash).toMatch(/^\$argon2id\$/);
 });

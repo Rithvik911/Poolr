@@ -15,7 +15,9 @@ const validUser = {
 describe("Authentication integration", () => {
   it("registers a user and stores an Argon2id password hash", async () => {
     // Importing app lets Supertest exercise Express without opening a real port.
-    const response = await request(app).post("/v1/auth/register").send(validUser);
+    const response = await request(app)
+      .post("/v1/auth/register")
+      .send(validUser);
 
     expect(response.status).toBe(201);
 
@@ -304,11 +306,6 @@ describe("Authentication integration", () => {
       .get("/v1/me")
       .set("Authorization", `Bearer ${accessToken}`);
 
-    expectApiError(
-      response,
-      404,
-      "NOT_FOUND",
-      "User not found",
-    );
+    expectApiError(response, 404, "NOT_FOUND", "User not found");
   });
 });

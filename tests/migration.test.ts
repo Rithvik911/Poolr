@@ -21,17 +21,25 @@ it("can rerun the migration and enforce database constraints", async () => {
   await execFileAsync(process.execPath, migrationArgs, options);
 
   const rides = database.collection("rides");
-  expect(await rides.indexes()).toEqual(expect.arrayContaining([
-    expect.objectContaining({ key: { route: "2dsphere" } }),
-    expect.objectContaining({ key: { status: 1, departureTime: 1 } }),
-    expect.objectContaining({ key: { driverId: 1, departureTime: -1 } }),
-  ]));
+  expect(await rides.indexes()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ key: { route: "2dsphere" } }),
+      expect.objectContaining({ key: { status: 1, departureTime: 1 } }),
+      expect.objectContaining({ key: { driverId: 1, departureTime: -1 } }),
+    ]),
+  );
   expect(await database.collection("users").indexes()).toContainEqual(
     expect.objectContaining({ key: { email: 1 }, unique: true }),
   );
 
   const { insertedId } = await rides.insertOne({
-    route: { type: "LineString", coordinates: [[77.59, 12.97], [77.6, 12.97]] },
+    route: {
+      type: "LineString",
+      coordinates: [
+        [77.59, 12.97],
+        [77.6, 12.97],
+      ],
+    },
     seatsTotal: 2,
     seatsAvailable: 2,
   });
