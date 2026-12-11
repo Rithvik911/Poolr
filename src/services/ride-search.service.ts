@@ -5,9 +5,11 @@ import {
   nearestPointOnLine,
   point,
 } from "@turf/turf";
+import type { Polygon } from "geojson";
 import { Types } from "mongoose";
 import type { RideDocument } from "../models/ride.model";
 import { RideModel } from "../models/ride.model";
+import { systemClock, type Clock } from "../utils/clock";
 import type { SearchRidesQuery } from "../validators/ride-search.validator";
 
 // Search-window defaults from the Poolr specification.
@@ -45,22 +47,18 @@ export interface RideSearchResult {
 // Turn optional timestamps into a concrete window of at most seven days.
 export function resolveDepartureWindow(
   input: SearchRidesQuery,
-  now = new Date(),
+  clock: Clock = systemClock,
 ): DepartureWindow {
+  const now = clock.now();
   // Search from the supplied start, or from the current time by default.
-  const departAfter = input.departAfter
-    ? new Date(input.departAfter)
-    : now;
+  const departAfter = input.departAfter ? new Date(input.departAfter) : now;
 
   // Without an explicit end, search for 24 hours after the start.
   const departBefore = input.departBefore
     ? new Date(input.departBefore)
-    : new Date(
-        departAfter.getTime() + DEFAULT_SEARCH_WINDOW_MS,
-      );
+    : new Date(departAfter.getTime() + DEFAULT_SEARCH_WINDOW_MS);
 
-  const windowLengthMs =
-    departBefore.getTime() - departAfter.getTime();
+  const windowLengthMs = departBefore.getTime() - departAfter.getTime();
 
   if (
     Number.isNaN(departAfter.getTime()) ||
@@ -85,36 +83,23 @@ function calculatePickupWalkM(
   const pickupPoint = point(pickup);
 
   // Convert Mongoose's DocumentArray into plain coordinates for Turf.
-  const routeCoordinates = ride.route!.coordinates.map(
-    (coordinate) => [
-      Number(coordinate[0]),
-      Number(coordinate[1]),
-    ],
-  );
+  const routeCoordinates = ride.route!.coordinates.map((coordinate) => [
+    Number(coordinate[0]),
+    Number(coordinate[1]),
+  ]);
   const route = lineString(routeCoordinates);
 
-  const nearestRoutePoint = nearestPointOnLine(
-    route,
-    pickupPoint,
-    {
-      units: "meters",
-    },
-  );
+  const nearestRoutePoint = nearestPointOnLine(route, pickupPoint, {
+    units: "meters",
+  });
 
-  return distance(
-    pickupPoint,
-    nearestRoutePoint,
-    {
-      units: "meters",
-    },
-  );
+  return distance(pickupPoint, nearestRoutePoint, {
+    units: "meters",
+  });
 }
 
 // Use the ride ID as the final tie-breaker for stable result ordering.
-function compareRideIds(
-  left: RideDocument,
-  right: RideDocument,
-): number {
+function compareRideIds(left: RideDocument, right: RideDocument): number {
   const leftId = left._id.toString();
   const rightId = right._id.toString();
 
@@ -129,28 +114,37 @@ function compareRideIds(
   return 0;
 }
 
+function wrapLongitude(longitude: number): number {
+  if (longitude > 180) return longitude - 360;
+  if (longitude < -180) return longitude + 360;
+  return longitude;
+}
+
 export async function searchRides(
   requesterId: string,
   input: SearchRidesQuery,
-  now = new Date(),
+  clock: Clock = systemClock,
 ): Promise<RideSearchResult> {
-  const { departAfter, departBefore } =
-    resolveDepartureWindow(input, now);
+  const { departAfter, departBefore } = resolveDepartureWindow(input, clock);
 
   // GeoJSON and Turf both require [longitude, latitude] order.
-  const pickup: [number, number] = [
-    input.pickupLng,
-    input.pickupLat,
-  ];
+  const pickup: [number, number] = [input.pickupLng, input.pickupLat];
 
   // MongoDB gets an inflated candidate area; Turf verifies the exact distance.
-  const pickupCandidateArea = circle(
+  const pickupCandidateGeometry: Polygon = circle(
     point(pickup),
     input.maxWalkM * CANDIDATE_RADIUS_INFLATION,
     {
       steps: 64,
       units: "meters",
     },
+  ).geometry;
+
+  // Turf can place vertices beyond ±180° when the circle crosses the
+  // antimeridian. Wrap them so MongoDB can evaluate the spherical polygon.
+  pickupCandidateGeometry.coordinates = pickupCandidateGeometry.coordinates.map(
+    (ring) =>
+      ring.map(([longitude, latitude]) => [wrapLongitude(longitude), latitude]),
   );
 
   // Apply cheap database filters before doing geometric work in the application.
@@ -177,7 +171,7 @@ export async function searchRides(
     // The stored route must pass through the inflated pickup area.
     route: {
       $geoIntersects: {
-        $geometry: pickupCandidateArea.geometry,
+        $geometry: pickupCandidateGeometry,
       },
     },
   })
@@ -188,53 +182,39 @@ export async function searchRides(
     .limit(CANDIDATE_LIMIT + 1);
 
   // The extra candidate tells the client that the candidate set was capped.
-  const truncated =
-    candidates.length > CANDIDATE_LIMIT;
+  const truncated = candidates.length > CANDIDATE_LIMIT;
 
   // Exact-check the bounded candidates, then rank the feasible matches.
   const rankedResults = candidates
     .slice(0, CANDIDATE_LIMIT)
     .map((ride) => ({
       ride,
-      preciseWalkPickupM: calculatePickupWalkM(
-        ride,
-        pickup,
-      ),
+      preciseWalkPickupM: calculatePickupWalkM(ride, pickup),
     }))
     // Remove safe-circle false positives using the exact Turf distance.
-    .filter(
-      ({ preciseWalkPickupM }) =>
-        preciseWalkPickupM <= input.maxWalkM,
-    )
+    .filter(({ preciseWalkPickupM }) => preciseWalkPickupM <= input.maxWalkM)
     // Rank by walk, then departure, then ride ID for deterministic ties.
     .sort((left, right) => {
-      const walkOrder =
-        left.preciseWalkPickupM -
-        right.preciseWalkPickupM;
+      const walkOrder = left.preciseWalkPickupM - right.preciseWalkPickupM;
 
       if (walkOrder !== 0) {
         return walkOrder;
       }
 
       const departureOrder =
-        left.ride.departureTime.getTime() -
-        right.ride.departureTime.getTime();
+        left.ride.departureTime.getTime() - right.ride.departureTime.getTime();
 
       if (departureOrder !== 0) {
         return departureOrder;
       }
 
-      return compareRideIds(
-        left.ride,
-        right.ride,
-      );
+      return compareRideIds(left.ride, right.ride);
     })
     .slice(0, input.limit)
     // Keep full precision for decisions and round only the response value.
     .map(({ ride, preciseWalkPickupM }) => ({
       ride,
-      walkPickupM:
-        Math.round(preciseWalkPickupM * 100) / 100,
+      walkPickupM: Math.round(preciseWalkPickupM * 100) / 100,
     }));
 
   return {

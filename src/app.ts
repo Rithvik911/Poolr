@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import { httpLogger } from "./middleware/http-logger.middleware";
 import {
   healthController,
   readinessController,
@@ -13,7 +14,9 @@ import v1Routes from "./routes/v1.routes";
 const app: Express = express();
 
 app.use(requestIdMiddleware);
-app.use(express.json());
+
+app.use(httpLogger);
+app.use(express.json({ limit: "100kb" }));
 
 app.get("/health", healthController);
 app.get("/ready", readinessController);

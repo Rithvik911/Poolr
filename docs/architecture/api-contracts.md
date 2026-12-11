@@ -8,6 +8,7 @@ Sprint 2 establishes one public contract boundary for the existing Poolr API. Ap
 flowchart TD
     Client[HTTP client]
     RequestId[Request ID middleware]
+    Logger[Structured request logger]
     JSON[JSON parser]
     Ops[Public health and readiness]
     V1[/v1 router]
@@ -18,7 +19,7 @@ flowchart TD
     Errors[Central error handler]
     Response[JSON response with X-Request-Id]
 
-    Client --> RequestId --> JSON
+    Client --> RequestId --> Logger --> JSON
     JSON --> Ops
     JSON --> V1
     V1 --> Auth
@@ -28,7 +29,7 @@ flowchart TD
     Auth --> Response
     Me --> Response
     Rides --> Response
-    JSON -->|malformed JSON| Errors
+    JSON -->|malformed or oversized JSON| Errors
     V1 -->|unmatched route| NotFound --> Errors
     Auth -->|AppError or unexpected error| Errors
     Me -->|AppError or unexpected error| Errors
@@ -37,6 +38,8 @@ flowchart TD
 ```
 
 The request-ID middleware runs before `express.json()`. This ordering ensures that parser failures, authentication failures, application errors, and successful responses all carry the same correlation header. A caller-supplied `X-Request-Id` is preserved when it is non-empty, no longer than 128 characters, and contains only letters, digits, `.`, `_`, `:`, or `-`; otherwise Poolr generates a UUID.
+
+The HTTP logger records the method, path, and request ID at the start. Completed responses record the status and duration. An interrupted response gets a single warning with its elapsed time. Request headers, query strings, and bodies stay out of these records.
 
 ## Versioned routes
 
@@ -52,7 +55,7 @@ The central `/v1` router owns the application route tree:
 
 ## Error boundary
 
-Expected failures are represented by the typed `AppError` class. It carries an HTTP status, a specification-defined error code, a human-readable message, and optional safe details. Controllers translate validation and domain failures into `AppError`; unexpected errors pass through unchanged so the central handler can log the real error with its request ID and return a non-sensitive `500 INTERNAL` response.
+The typed `AppError` carries an HTTP status, a stable error code, a message, and optional safe details. Controllers translate validation and domain failures into `AppError`. For an unexpected error, the handler logs its type and stack frames with the request ID and returns a generic `500 INTERNAL` response. Raw exception messages, causes, and custom properties stay out of the error log.
 
 Every HTTP error uses this shape:
 
@@ -67,7 +70,7 @@ Every HTTP error uses this shape:
 }
 ```
 
-The `requestId` in the body equals the `X-Request-Id` response header. Validation details use Zod's flattened structure. Unknown internal messages and stack traces are never returned to clients. Malformed JSON is normalized to `400 VALIDATION_ERROR`, unmatched routes to `404 NOT_FOUND`, and the login limiter to `429 RATE_LIMITED` through the same handler.
+The `requestId` in the body equals the `X-Request-Id` response header. Validation details use Zod's flattened structure. The shared handler returns `400 VALIDATION_ERROR` for malformed JSON and `413 PAYLOAD_TOO_LARGE` for JSON bodies above 100 KiB (102,400 bytes). Unmatched routes return `404 NOT_FOUND` and the login limiter returns `429 RATE_LIMITED`.
 
 ## Success-contract changes
 
@@ -86,4 +89,4 @@ The `requestId` in the body equals the `X-Request-Id` response header. Validatio
 
 This is a deliberate breaking migration from the pre-release unversioned paths. Clients must move to `/v1` and update error parsing to read `error.code`, `error.message`, `error.details`, and `error.requestId`. Auth registration/login and search clients must also adopt their direct success objects.
 
-Request correlation is now present in headers, error bodies, and unexpected-error logs. Pino-based structured request logging and an injectable `Clock` remain separate v0.1 work and are not claimed by this Sprint.
+Sprint 3 adds Pino request logs to the correlation established in Sprint 2. The shared `Clock` controls JWT expiry, departure validation, and the default search window.

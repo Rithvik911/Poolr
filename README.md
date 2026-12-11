@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Rithvik911/Poolr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Rithvik911/Poolr/actions/workflows/ci.yml)
 
-Poolr is a carpooling backend built with Node.js, TypeScript, Express, MongoDB, Mongoose, Zod, and Turf. Drivers publish rides with GeoJSON routes, and later milestones add route-aware search, concurrency-safe booking, and batch matching.
+Poolr is a carpooling app with a React web client and a TypeScript API backed by Express and MongoDB. Drivers publish rides by drawing a route, and riders search for scheduled rides near a pickup point.
 
 The project is under active development. Claims in this README describe only behavior currently backed by tests or recorded experiments.
 
@@ -10,10 +10,10 @@ The project is under active development. Claims in this README describe only beh
 
 - Express application with JSON request parsing and a public health endpoint.
 - Environment validation for MongoDB and JWT configuration.
-- User registration with normalized email and hashed passwords.
+- User registration with normalized email and Argon2id password hashing. Existing bcrypt hashes upgrade after a successful login.
 - Login with JWT access tokens, generic credential failures, and IP-based rate limiting.
 - Protected current-user endpoint.
-- Driver capability through `isDriver`.
+- Account, driver, and admin guards. Driver capability remains independent of the admin role.
 - Authenticated Ride creation with:
   - GeoJSON `LineString` routes in `[longitude, latitude]` order
   - 2–500 coordinates
@@ -29,13 +29,12 @@ The project is under active development. Claims in this README describe only beh
 - Authenticated driver Ride listing with owner-scoped, stable cursor pagination.
 - Authenticated pickup-only Ride search with safe geographic candidate filtering, exact Turf walking distance, and deterministic ranking.
 - Explicit MongoDB migration for Ride indexes, seat validation, and unique user email indexing.
-- Unit and integration coverage for authentication, rate limiting, request validation, Ride business rules, persistence rules, and HTTP behavior.
-
-Current local verification: **12 test files and 131 tests passing**.
+- React client for registration, sign-in, pickup search, ride details, publishing, and My Rides. See the [web client setup](web/README.md) for map and demo settings.
+- CI checks for the API and web client, including the database migration, backend coverage, web tests, and the web production build.
 
 ## Requirements
 
-- Node.js
+- Node.js 24.11 or newer in the 24.x line
 - npm
 - Docker Desktop with Docker Compose
 
@@ -58,8 +57,7 @@ Replace the example JWT secret in `.env` with a strong local secret.
 Start MongoDB:
 
 ```powershell
-docker compose up -d
-docker compose ps
+docker compose up --detach --wait mongo
 ```
 
 Apply database indexes and validators:
@@ -74,24 +72,46 @@ Start the API in watch mode:
 npm run dev
 ```
 
+In a second terminal at the repository root, start the web client.
+
+```powershell
+cd web
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5174`. The web development server forwards API requests to `http://localhost:3000`.
+
 ## Verification
 
-Type-check application code:
+Run lint and check formatting from the repository root.
 
 ```powershell
+npm run lint
+npm run format:check
+```
+
+The formatter checks changed TypeScript, JavaScript, JSON, and YAML files. CI compares pull requests against their base commit. To preview the same check locally, run `npm run format:check -- origin/main`. To format a file, run `npm run format -- "path/to/file.ts"`.
+
+Running `npm ci` at the repository root enables the Git hooks. If dependencies are already installed, run `npm run prepare`. Before each commit, lint-staged runs ESLint on staged TypeScript and formats staged TypeScript, JavaScript, JSON, and YAML. Commit messages follow Conventional Commits, for example `fix(auth): preserve existing logins`.
+
+Run the API checks from the repository root with the MongoDB replica set running. The suite drops the separate `poolr_test` database after each test file.
+
+```powershell
+$env:MONGO_URI = "mongodb://localhost:27017/poolr_test?replicaSet=rs0"
+$env:JWT_SECRET = "poolr-local-test-only-secret-at-least-32-characters"
 npx tsc --noEmit
-```
-
-Type-check tests:
-
-```powershell
 npm run test:typecheck
+npm run test:coverage
 ```
 
-Run all automated tests:
+Run the web checks from the repository root.
 
 ```powershell
+cd web
+npm run typecheck
 npm test
+npm run build
 ```
 
 ## Current endpoints
@@ -110,8 +130,6 @@ npm test
 
 ### v0.1
 
-- Add structured Pino logging and a shared Clock.
-- Complete authentication roles and guards.
 - Complete fresh-clone verification.
 
 ### Later milestones
@@ -124,12 +142,11 @@ npm test
 
 ## Current limitations
 
-- No payments, chat, live tracking, notifications, ratings, or client application.
+- Payments, chat, live tracking, notifications, and ratings are outside the current app.
 - Search is pickup-only; drop-off matching and route-order checks remain v0.2 work.
 - Walking distance is straight-line Turf distance, not pedestrian road-network distance.
-- Booking flows are not yet implemented.
+- Booking is available only in the web client's labelled demo mode.
 - Benchmarks use synthetic data and do not represent production traffic.
 - Pre-Sprint-2 unversioned route aliases are intentionally unsupported and return the standard 404 error envelope.
-- Authentication currently uses bcrypt; the specification targets Argon2id before v0.1 completion.
 
 See `docs/versions.md` for the complete milestone checklist and `docs/LOG.md` for recorded implementation evidence.

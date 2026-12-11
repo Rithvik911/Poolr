@@ -3,7 +3,8 @@ import { Types } from "mongoose";
 import { z } from "zod";
 import { RideModel } from "../models/ride.model";
 import type { RideDocument } from "../models/ride.model";
-import { UserModel } from "../models/user.model";
+import { UserModel, type User } from "../models/user.model";
+import { systemClock, type Clock } from "../utils/clock";
 import type { CreateRideInput } from "../validators/ride.validator";
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -171,11 +172,15 @@ export async function listOwnRides(
 }
 
 export async function createRide(
-  driverId: string,
+  account: string | (Pick<User, "isDriver"> & { _id: Types.ObjectId }),
   input: CreateRideInput,
-  now = new Date(),
+  clock: Clock = systemClock,
 ) {
-  const driver = await UserModel.findById(driverId).select("isDriver");
+  const now = clock.now();
+  const driver =
+    typeof account === "string"
+      ? await UserModel.findById(account).select("isDriver")
+      : account;
 
   if (!driver?.isDriver) {
     throw new DriverRequiredError();
@@ -199,7 +204,7 @@ export async function createRide(
   }
 
   return RideModel.create({
-    driverId,
+    driverId: driver._id,
     route: input.route,
     routeLengthM: Math.round(preciseRouteLengthM),
     departureTime,

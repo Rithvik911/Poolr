@@ -20,6 +20,12 @@ const userSchema = new Schema(
       required: true,
       default: false,
     },
+    role: {
+      type: String,
+      enum: ["USER", "ADMIN"],
+      default: "USER",
+      required: true,
+    },
     passwordHash: {
       type: String,
       required: true,

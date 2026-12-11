@@ -10,7 +10,7 @@ flowchart LR
 
     subgraph API[Poolr Express API]
         Router[GET /v1/me/rides]
-        Guard[requireAuth]
+        Guard[requireUser]
         Validator[Strict Zod query schema]
         Controller[listOwnRidesController]
         Service[listOwnRides]
@@ -33,7 +33,7 @@ flowchart LR
     Mapper --> Client
 ```
 
-Authentication happens before query validation or database access. `requireAuth` verifies the access token and places its `userId` in `res.locals`. The controller never accepts a driver ID from the URL or query string. The service always includes that authenticated ID in the MongoDB predicate, so a cursor copied from another account cannot bypass ownership isolation.
+Before validating the query, `requireUser` verifies the access token and loads the account. The controller scopes the listing to the authenticated user ID. A cursor from another account cannot override that scope.
 
 ## Stable ordering and cursor predicate
 
@@ -41,7 +41,7 @@ Authentication happens before query validation or database access. `requireAuth`
 sequenceDiagram
     autonumber
     actor Client
-    participant Guard as requireAuth
+    participant Guard as requireUser
     participant Controller as listOwnRidesController
     participant Schema as listOwnRidesQuerySchema
     participant Service as listOwnRides

@@ -1,4 +1,4 @@
-import bcrypt from "bcrypt";
+import { verify } from "argon2";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import app from "../src/app";
@@ -13,9 +13,11 @@ const validUser = {
 };
 
 describe("Authentication integration", () => {
-  it("registers a user and stores a password hash", async () => {
+  it("registers a user and stores an Argon2id password hash", async () => {
     // Importing app lets Supertest exercise Express without opening a real port.
-    const response = await request(app).post("/v1/auth/register").send(validUser);
+    const response = await request(app)
+      .post("/v1/auth/register")
+      .send(validUser);
 
     expect(response.status).toBe(201);
 
@@ -40,10 +42,10 @@ describe("Authentication integration", () => {
 
     expect(savedUser).not.toBeNull();
 
-    // bcrypt.compare proves the stored value is a valid hash of the password.
-    const passwordMatches = await bcrypt.compare(
-      validUser.password,
+    expect(savedUser!.passwordHash).toMatch(/^\$argon2id\$/);
+    const passwordMatches = await verify(
       savedUser!.passwordHash,
+      validUser.password,
     );
 
     expect(passwordMatches).toBe(true);
@@ -55,6 +57,7 @@ describe("Authentication integration", () => {
         ...validUser,
         email: "driver@example.com",
         isDriver: true,
+        role: "ADMIN",
       });
 
     expect(response.status).toBe(201);
@@ -66,6 +69,8 @@ describe("Authentication integration", () => {
 
     expect(savedUser).not.toBeNull();
     expect(savedUser!.isDriver).toBe(true);
+    expect(savedUser!.role).toBe("USER");
+    expect(response.body.user).not.toHaveProperty("role");
   });
   it("rejects registration when the email already exists", async () => {
     const firstResponse = await request(app)
@@ -301,11 +306,6 @@ describe("Authentication integration", () => {
       .get("/v1/me")
       .set("Authorization", `Bearer ${accessToken}`);
 
-    expectApiError(
-      response,
-      404,
-      "NOT_FOUND",
-      "User not found",
-    );
+    expectApiError(response, 404, "NOT_FOUND", "User not found");
   });
 });

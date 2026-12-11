@@ -12,6 +12,7 @@ export type ErrorCode =
   | "DUPLICATE_BOOKING"
   | "INVALID_STATE_TRANSITION"
   | "IDEMPOTENCY_KEY_REUSED"
+  | "PAYLOAD_TOO_LARGE"
   | "PICKUP_DROPOFF_NOT_ON_ROUTE"
   | "RATE_LIMITED"
   | "INTERNAL"
@@ -29,12 +30,7 @@ export class AppError extends Error {
   readonly code: ErrorCode;
   readonly details?: unknown;
 
-  constructor({
-    statusCode,
-    code,
-    message,
-    details,
-  }: AppErrorOptions) {
+  constructor({ statusCode, code, message, details }: AppErrorOptions) {
     super(message);
 
     this.name = "AppError";

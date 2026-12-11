@@ -1,8 +1,11 @@
 import express from "express";
+import { PassThrough } from "node:stream";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import app from "../src/app";
+import { createLogger } from "../src/config/logger";
 import { errorHandler } from "../src/middleware/error.middleware";
+import { createHttpLogger } from "../src/middleware/http-logger.middleware";
 import { requestIdMiddleware } from "../src/middleware/request-id.middleware";
 import { expectApiError } from "./api-contract-assertions";
 
@@ -56,35 +59,101 @@ describe("API contract", () => {
     );
   });
 
+  it("returns a correlated 413 when JSON exceeds the body limit", async () => {
+    const padding = "x".repeat(100 * 1024);
+    const response = await request(app)
+      .post("/v1/auth/register")
+      .set("X-Request-Id", "oversized-json-123")
+      .send({ padding });
+
+    expectApiError(
+      response,
+      413,
+      "PAYLOAD_TOO_LARGE",
+      "Request body exceeds the 100 KB limit",
+    );
+    expect(response.headers["x-request-id"]).toBe("oversized-json-123");
+    expect(response.body.error.details).toEqual({});
+  });
+
+  it("accepts JSON at the byte limit and passes it to the controller", async () => {
+    const overhead = Buffer.byteLength('{"padding":""}');
+    const body = JSON.stringify({ padding: "x".repeat(100 * 1024 - overhead) });
+    const response = await request(app)
+      .post("/v1/auth/register")
+      .set("Content-Type", "application/json")
+      .send(body);
+
+    expectApiError(
+      response,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid registration data",
+    );
+  });
+
   it("hides unexpected error details and keeps request correlation", async () => {
     const testApp = express();
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const destination = new PassThrough();
+    const chunks: string[] = [];
+
+    destination.on("data", (chunk: Buffer) => {
+      chunks.push(chunk.toString());
+    });
+
+    const testLogger = createLogger(destination);
 
     testApp.use(requestIdMiddleware);
+    testApp.use(createHttpLogger(testLogger));
     testApp.get("/explode", () => {
-      throw new Error("sensitive database details");
+      throw Object.assign(
+        new TypeError("sensitive database details\nfrom a second line", {
+          cause: new Error("sensitive nested cause"),
+        }),
+        { responseBody: "sensitive error property" },
+      );
     });
     testApp.use(errorHandler);
 
     const response = await request(testApp).get("/explode");
 
-    expectApiError(
-      response,
-      500,
-      "INTERNAL",
-      "An unexpected error occurred",
-    );
+    expectApiError(response, 500, "INTERNAL", "An unexpected error occurred");
     expect(JSON.stringify(response.body)).not.toContain(
       "sensitive database details",
     );
-    expect(log).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Unhandled request error",
-        requestId: response.headers["x-request-id"],
-        error: expect.any(Error),
-      }),
-    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
-    log.mockRestore();
+    const output = chunks.join("");
+    expect(output).not.toContain("sensitive database details");
+    expect(output).not.toContain("from a second line");
+    expect(output).not.toContain("sensitive nested cause");
+    expect(output).not.toContain("sensitive error property");
+
+    const records = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    expect(records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          level: 50,
+          msg: "Request failed",
+          statusCode: 500,
+          errorCode: "INTERNAL",
+          requestId: response.headers["x-request-id"],
+          err: {
+            type: "TypeError",
+            stack: expect.stringContaining("api-contract.test.ts"),
+          },
+        }),
+        expect.objectContaining({
+          level: 50,
+          msg: "HTTP request completed",
+          requestId: response.headers["x-request-id"],
+        }),
+      ]),
+    );
   });
 });

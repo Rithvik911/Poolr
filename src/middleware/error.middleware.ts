@@ -1,8 +1,6 @@
-import type {
-  NextFunction,
-  Request,
-  Response,
-} from "express";
+import type { NextFunction, Request, Response } from "express";
+import type { Logger } from "pino";
+import { logger } from "../config/logger";
 import { AppError } from "../errors/app-error";
 
 function isMalformedJsonError(error: unknown): boolean {
@@ -38,9 +36,17 @@ export function errorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
+  const parserErrorType =
+    error instanceof Error && "type" in error ? error.type : undefined;
+  // The connection is gone. The HTTP logger records the interrupted request.
+  if (parserErrorType === "request.aborted") return;
+
   const requestId = res.locals.requestId as string;
+  const requestLogger =
+    (res.locals.logger as Logger | undefined) ?? logger.child({ requestId });
 
   let appError: AppError;
+  let unexpectedError: unknown;
 
   if (error instanceof AppError) {
     appError = error;
@@ -50,18 +56,32 @@ export function errorHandler(
       code: "VALIDATION_ERROR",
       message: "Request body contains invalid JSON",
     });
-  } else {
-    console.error({
-      message: "Unhandled request error",
-      requestId,
-      error,
+  } else if (parserErrorType === "entity.too.large") {
+    appError = new AppError({
+      statusCode: 413,
+      code: "PAYLOAD_TOO_LARGE",
+      message: "Request body exceeds the 100 KB limit",
     });
+  } else {
+    unexpectedError = error;
 
     appError = new AppError({
       statusCode: 500,
       code: "INTERNAL",
       message: "An unexpected error occurred",
     });
+  }
+
+  const logContext = {
+    statusCode: appError.statusCode,
+    errorCode: appError.code,
+    ...(unexpectedError === undefined ? {} : { err: unexpectedError }),
+  };
+
+  if (appError.statusCode >= 500) {
+    requestLogger.error(logContext, "Request failed");
+  } else {
+    requestLogger.warn(logContext, "Request rejected");
   }
 
   res.status(appError.statusCode).json({

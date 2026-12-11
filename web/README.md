@@ -4,11 +4,11 @@ The mobile-first React client for Poolr. The visual language follows one continu
 
 ## Run locally
 
-Requirements: Node.js 20+ and the Poolr API running on port 3000.
+Use Node.js 24 and start the Poolr API on port 3000 using the [root setup guide](../README.md#local-setup).
 
 ```powershell
 cd web
-npm install
+npm ci
 npm run dev
 ```
 

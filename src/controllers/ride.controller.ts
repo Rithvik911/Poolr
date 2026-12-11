@@ -1,10 +1,7 @@
 import mongoose from "mongoose";
-import type {
-  NextFunction,
-  Request,
-  Response,
-} from "express";
+import type { NextFunction, Request, Response } from "express";
 import { AppError } from "../errors/app-error";
+import type { AuthLocals } from "../middleware/auth.middleware";
 import {
   createRide,
   DriverRequiredError,
@@ -22,10 +19,7 @@ import {
   listOwnRidesQuerySchema,
 } from "../validators/ride.validator";
 
-function createValidationError(
-  message: string,
-  details?: unknown,
-): AppError {
+function createValidationError(message: string, details?: unknown): AppError {
   return new AppError({
     statusCode: 400,
     code: "VALIDATION_ERROR",
@@ -36,26 +30,18 @@ function createValidationError(
 
 export async function createRideController(
   req: Request,
-  res: Response,
+  res: Response<unknown, AuthLocals>,
   next: NextFunction,
 ): Promise<void> {
   const result = createRideSchema.safeParse(req.body);
 
   if (!result.success) {
-    next(
-      createValidationError(
-        "Invalid ride data",
-        result.error.flatten(),
-      ),
-    );
+    next(createValidationError("Invalid ride data", result.error.flatten()));
     return;
   }
 
   try {
-    const ride = await createRide(
-      res.locals.userId,
-      result.data,
-    );
+    const ride = await createRide(res.locals.user, result.data);
 
     res.status(201).json({
       success: true,
@@ -149,10 +135,7 @@ export async function listOwnRidesController(
   }
 
   try {
-    const page = await listOwnRides(
-      res.locals.userId,
-      result.data,
-    );
+    const page = await listOwnRides(res.locals.userId, result.data);
 
     res.status(200).json({
       success: true,
