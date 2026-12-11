@@ -93,6 +93,8 @@ npm run format:check
 
 The formatter checks changed TypeScript, JavaScript, JSON, and YAML files. CI compares pull requests against their base commit. To preview the same check locally, run `npm run format:check -- origin/main`. To format a file, run `npm run format -- "path/to/file.ts"`.
 
+Running `npm ci` at the repository root enables the Git hooks. If dependencies are already installed, run `npm run prepare`. Before each commit, lint-staged runs ESLint on staged TypeScript and formats staged TypeScript, JavaScript, JSON, and YAML. Commit messages follow Conventional Commits, for example `fix(auth): preserve existing logins`.
+
 Run the API checks from the repository root with the MongoDB replica set running. The suite drops the separate `poolr_test` database after each test file.
 
 ```powershell

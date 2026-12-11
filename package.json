@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "prepare": "node .husky/install.mjs",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "lint": "eslint src tests migrations spikes web/src vitest.config.mts web/vite.config.ts web/vitest.config.ts --max-warnings 0",
@@ -34,6 +35,8 @@
   "devDependencies": {
     "@babel/core": "8.1.5",
     "@babel/eslint-parser": "8.1.5",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@types/bcrypt": "^6.0.0",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
@@ -42,6 +45,8 @@
     "@vitest/coverage-v8": "^5.0.5",
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
     "prettier": "3.10.2",
     "supertest": "^7.3.1",
     "tsx": "^4.23.15",

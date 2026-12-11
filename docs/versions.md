@@ -37,7 +37,7 @@ A carpooling backend. Drivers post rides with a route, departure time and seats.
 
 **Build**
 - [x] Strict TypeScript, ESLint, Prettier, `.env.example`, and ISC license file
-- [ ] Husky, lint-staged, and commitlint
+- [x] Husky, lint-staged, and commitlint
 - [x] Compose with replica-set Mongo, plus a migration script for collections, indexes and validators (autoIndex off)
 - [x] Validated config, request IDs, typed `AppError` hierarchy, and central error handler
 - [x] Pino structured logging and injectable `Clock`
